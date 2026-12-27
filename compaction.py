@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import sqlite3
 import sys
 import time
@@ -1553,14 +1554,23 @@ class CompactionMixin:
 
     def _new_foreground_budget(self) -> ForegroundBudget:
         soft, hard = self._foreground_budget_seconds()
+        default_window = (soft, hard) == (60.0, 120.0)  # explicit 60/120 count as defaults (#2878)
         idle = self._config.hermes_context_timeout_seconds
         host_hard = float("inf")
         if idle > 0:  # a short host limit keeps half of itself rather than a non-positive bound (#2924 review)
             host_hard = max(idle - max(30.0, 0.1 * idle), 0.5 * idle)
+            explicit = getattr(self._config, "foreground_hard_seconds", None)
+            if not (isinstance(explicit, (int, float)) and math.isfinite(explicit) and explicit > 0):
+                # No foreground bound was configured: take the host's own idle allowance instead of
+                # the legacy 120 s default. Hermes raises compression idle to the auxiliary timeout
+                # floor (300 s -> host_hard 270 s), and a slow summary route on a large hidden leaf
+                # can run past two minutes; the old default cut it with zero leaves stored, which the
+                # host recorded as no progress (and the cut opened the route's hung circuit).
+                hard = max(hard, host_hard)
             hard = min(hard, host_hard)
         return ForegroundBudget(soft=min(soft, hard), hard=hard, configured_timeout=self._config.summary_timeout_ms / 1000,
                                 estimates=self.__dict__.setdefault("_foreground_estimates", ForegroundEstimates()),
-                                host_hard=host_hard)
+                                host_hard=host_hard, default_window=default_window)
 
     def _finish_foreground_budget(self, budget: ForegroundBudget, result, observed=None, *, automatic=False) -> None:
         """#605 K8: one INFO stop line per compaction, its seconds adding up to the elapsed time; a compaction
@@ -3612,8 +3622,10 @@ class CompactionMixin:
 
     def _update_depth_catchup(self, state: _CompressionState) -> None:
         budget = state.budget
-        if (state.depth_target_tokens <= 0 or (budget.soft, budget.hard) != (60.0, 120.0)
-                or budget.catchup_ended):
+        default_window = budget.default_window
+        if default_window is None:
+            default_window = (budget.soft, budget.hard) == (60.0, 120.0)
+        if state.depth_target_tokens <= 0 or not default_window or budget.catchup_ended:
             return
         strike = self._hung_summary_strike
         if strike is not None and strike[0] == self._hold_conversation_key():

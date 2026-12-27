@@ -704,7 +704,7 @@ def test_stamped_scope_yaml_keys_use_bound_home(host, scheduled_profiles):
         assert resolved.config_sources["summary_reasoning_effort"] == "config_yaml:lcm.summary_reasoning_effort"
         assert resolved.expansion_reasoning_effort == "medium"
         assert resolved.config_sources["expansion_reasoning_effort"] == "config_yaml:lcm.expansion_reasoning_effort"
-        assert resolved.summary_timeout_ms == 90000
+        assert resolved.summary_timeout_ms == 300_000  # Hermes floors compression aux timeout at 300 s
         assert resolved.config_sources["summary_timeout_ms"] == "config_yaml:auxiliary.compression.timeout"
         assert resolved.embedding_query_prefix == "bound-q: "
         assert resolved.embedding_document_prefix == "bound-d: "

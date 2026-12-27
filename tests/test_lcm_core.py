@@ -1380,7 +1380,7 @@ class TestConfig:
 
         c = LCMConfig.from_env()
 
-        assert c.summary_timeout_ms == 120_000
+        assert c.summary_timeout_ms == 300_000  # Hermes floors auxiliary.compression.timeout at 300 s
 
     def test_from_env_summary_timeout_env_overrides_hermes_auxiliary_timeout(self, monkeypatch, tmp_path):
         hermes_home = tmp_path / "hermes"
@@ -1409,7 +1409,7 @@ class TestConfig:
 
         c = LCMConfig.from_env()
 
-        assert c.summary_timeout_ms == 120_000
+        assert c.summary_timeout_ms == 300_000  # Hermes floors auxiliary.compression.timeout at 300 s
 
     def test_from_env_auxiliary_timeout_without_pyyaml_ignores_sibling_timeout(self, monkeypatch, tmp_path):
         import hermes_lcm.config as config_mod
