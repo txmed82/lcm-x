@@ -142,8 +142,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          # Native companion --ref must resolve to this published candidate.
-          ref: ${{ github.sha }}
+          # Native companion --ref must resolve to this published candidate. A pull_request
+          # run's github.sha is GitHub's synthetic merge commit, which is not a ref in the
+          # upstream companion repo (electricsheephq/lcm-x) the install fetches; the PR head is.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Python (qualification harness)
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

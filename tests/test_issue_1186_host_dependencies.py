@@ -36,6 +36,9 @@ def test_workflow_keeps_exact_host_arms_and_failure_artifacts():
     assert "route: [native, installer]" in qualification
     assert "bench.instruments.reliability.ci prep" in qualification
     assert "tests/test_issue_1186_host_dependencies.py" in qualification
+    # The companion --ref is git HEAD: on a PR run that must be the PR head, not GitHub's
+    # synthetic merge commit, which the upstream companion repo cannot fetch by SHA.
+    assert "ref: ${{ github.event.pull_request.head.sha || github.sha }}" in qualification
     assert "if: always()" in qualification
     assert "1186-qualification/" in qualification
 
