@@ -87,6 +87,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: scanner-source
       - name: catalog-scanner-on
@@ -145,6 +146,7 @@ jobs:
           # Native companion --ref must resolve to this published candidate. A pull_request
           # run's github.sha is GitHub's synthetic merge commit, which is not a ref in the
           # upstream companion repo (electricsheephq/lcm-x) the install fetches; the PR head is.
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Python (qualification harness)

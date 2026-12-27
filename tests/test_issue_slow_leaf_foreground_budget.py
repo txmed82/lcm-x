@@ -142,3 +142,64 @@ def test_an_explicit_foreground_bound_still_caps_the_call(tmp_path, clock, monke
     stop = [STOP_LINE.search(r.getMessage()) for r in caplog.records if STOP_LINE.search(r.getMessage())]
     assert stop and int(stop[-1].group(2)) == 0, "an explicit 120 s foreground bound must still bound the call"
 
+
+
+def test_summary_timeout_default_floor_applies_when_the_aux_key_is_absent(tmp_path):
+    """No auxiliary.compression.timeout key: Hermes's built-in aux default is floored at 300 s too."""
+    from hermes_lcm import config as lcm_config
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text("model: {}\n")
+    timeout_ms, source = lcm_config._hermes_auxiliary_compression_timeout_ms_with_source(
+        120_000, env={"HERMES_HOME": str(home)})
+    assert timeout_ms == 300_000, (timeout_ms, source)
+    assert source == "hermes_floor:auxiliary.compression.timeout"
+
+
+def test_summary_timeout_non_finite_aux_value_falls_back_to_the_floor(tmp_path):
+    from hermes_lcm import config as lcm_config
+
+    for raw in ("nan", "inf"):
+        home = tmp_path / f"home-{raw}"
+        home.mkdir()
+        (home / "config.yaml").write_text(f"auxiliary:\n  compression:\n    timeout: {raw}\n")
+        timeout_ms, source = lcm_config._hermes_auxiliary_compression_timeout_ms_with_source(
+            120_000, env={"HERMES_HOME": str(home)})
+        assert timeout_ms == 300_000, (raw, timeout_ms, source)
+        assert source.startswith("hermes_floor")
+
+
+def test_an_unset_bound_under_an_infinite_host_idle_stays_finite(tmp_path):
+    import math
+
+    engine = _engine(tmp_path, hermes_context_timeout_seconds=float("inf"))
+    budget = engine._new_foreground_budget()
+    assert math.isfinite(budget.hard) and budget.hard == 120.0, budget.hard
+
+
+def test_an_invalid_explicit_bound_keeps_the_120_fallback(tmp_path):
+    for bad in (-5.0, float("nan"), float("inf")):
+        engine = _engine(tmp_path, hermes_context_timeout_seconds=300.0, foreground_hard_seconds=bad)
+        budget = engine._new_foreground_budget()
+        assert budget.hard == 120.0, (bad, budget.hard)
+
+
+def test_a_bool_foreground_bound_is_not_a_numeric_bound():
+    from types import SimpleNamespace
+
+    from hermes_lcm.compaction import explicit_foreground_hard
+
+    assert explicit_foreground_hard(SimpleNamespace(foreground_hard_seconds=True)) == (True, None)
+    assert explicit_foreground_hard(SimpleNamespace(foreground_hard_seconds=None)) == (False, None)
+    assert explicit_foreground_hard(SimpleNamespace(foreground_hard_seconds=0.0)) == (False, None)
+    assert explicit_foreground_hard(SimpleNamespace(foreground_hard_seconds=90.0)) == (True, 90.0)
+
+
+def test_a_host_clamped_window_is_not_a_default_window_for_depth_catchup(tmp_path):
+    engine = _engine(tmp_path, hermes_context_timeout_seconds=100.0)
+    budget = engine._new_foreground_budget()
+    assert (budget.soft, budget.hard) == (60.0, 70.0)
+    assert budget.default_window is False
+    raised = _engine(tmp_path / "raised", hermes_context_timeout_seconds=300.0)._new_foreground_budget()
+    assert raised.hard == 270.0 and raised.default_window is True

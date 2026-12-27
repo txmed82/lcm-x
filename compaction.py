@@ -101,6 +101,22 @@ _hidden_leaf_sizing = ContextVar("_hidden_leaf_sizing", default=None)
 
 _THRESHOLD_FULL_SWEEP_MAX_PASSES = 12
 _THRESHOLD_FULL_SWEEP_MAX_SECONDS = 120.0
+
+
+def explicit_foreground_hard(config) -> tuple[bool, Optional[float]]:
+    """``(configured, seconds)`` for ``foreground_hard_seconds``.
+
+    ``configured`` is False when no bound is set: the config's own default 0.0 (or ``None``).
+    That unset bound follows the host's idle allowance. A given value is valid only when it is
+    a finite positive number and not a bool; any other given value keeps
+    ``_foreground_budget_seconds``'s built-in 120 s fallback instead of following the host.
+    """
+    raw = getattr(config, "foreground_hard_seconds", None)
+    if raw is None or (isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw == 0):
+        return False, None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw) or raw <= 0:
+        return True, None
+    return True, float(raw)
 _EXTRACTION_HEADROOM_SECONDS = 2.0  # overhead between the extraction timeout and the next admit
 _HIDDEN_LEAF_MAX_TOKENS = 80_000  # Upper target for a leaf made entirely of hidden rows.
 _LARGER_INPUT_PAUSE_LOCK = Lock()
@@ -1556,20 +1572,28 @@ class CompactionMixin:
         soft, hard = self._foreground_budget_seconds()
         idle = self._config.hermes_context_timeout_seconds
         host_hard = float("inf")
+        raised_to_host = False
         if idle > 0:  # a short host limit keeps half of itself rather than a non-positive bound (#2924 review)
             host_hard = max(idle - max(30.0, 0.1 * idle), 0.5 * idle)
-            explicit = getattr(self._config, "foreground_hard_seconds", None)
-            if not (isinstance(explicit, (int, float)) and math.isfinite(explicit) and explicit > 0):
+            configured, _explicit = explicit_foreground_hard(self._config)
+            if not configured and math.isfinite(host_hard) and host_hard > hard:
                 # No foreground bound was configured: take the host's own idle allowance instead of
                 # the legacy 120 s default. Hermes raises compression idle to the auxiliary timeout
                 # floor (300 s -> host_hard 270 s), and a slow summary route on a large hidden leaf
                 # can run past two minutes; the old default cut it with zero leaves stored, which the
                 # host recorded as no progress (and the cut opened the route's hung circuit).
+                raised_to_host = True
+            if not configured and math.isfinite(host_hard):
                 hard = max(hard, host_hard)
             hard = min(hard, host_hard)
-        return ForegroundBudget(soft=min(soft, hard), hard=hard, configured_timeout=self._config.summary_timeout_ms / 1000,
-                                estimates=self.__dict__.setdefault("_foreground_estimates", ForegroundEstimates()),
-                                host_hard=host_hard)
+        # Opt-in depth catch-up keeps the legacy default window (and the host-raised default
+        # window that replaces it); a short host clamp below 120 s is not a default window, as
+        # before this change.
+        budget = ForegroundBudget(soft=min(soft, hard), hard=hard, configured_timeout=self._config.summary_timeout_ms / 1000,
+                                  estimates=self.__dict__.setdefault("_foreground_estimates", ForegroundEstimates()),
+                                  host_hard=host_hard)
+        budget.default_window = raised_to_host or (budget.soft, budget.hard) == (60.0, 120.0)
+        return budget
 
     def _finish_foreground_budget(self, budget: ForegroundBudget, result, observed=None, *, automatic=False) -> None:
         """#605 K8: one INFO stop line per compaction, its seconds adding up to the elapsed time; a compaction
@@ -3623,10 +3647,9 @@ class CompactionMixin:
         budget = state.budget
         if state.depth_target_tokens <= 0 or budget.catchup_ended:
             return
-        configured = getattr(self._config, "foreground_hard_seconds", None)
-        hard_is_default = not (isinstance(configured, (int, float)) and math.isfinite(configured) and configured > 0)
-        # Explicit 60/120 count as defaults (#2878); an unset bound follows the host allowance.
-        default_window = budget.soft == 60.0 and (budget.hard == 120.0 or hard_is_default)
+        # Explicit 60/120 count as defaults (#2878); an unset bound follows the host allowance,
+        # and a short host clamp keeps the pre-change non-default window (#2924).
+        default_window = getattr(budget, "default_window", (budget.soft, budget.hard) == (60.0, 120.0))
         if not default_window:
             return
         strike = self._hung_summary_strike

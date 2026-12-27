@@ -2399,13 +2399,13 @@ class LCMEngine(
 
     def _foreground_budget_seconds(self) -> tuple[float, float]:
         """#605: (soft, hard) seconds; an invalid hard is 120, an invalid soft 60, and soft is at most hard."""
-        from .compaction import _THRESHOLD_FULL_SWEEP_MAX_SECONDS
+        from .compaction import _THRESHOLD_FULL_SWEEP_MAX_SECONDS, explicit_foreground_hard
 
         def valid(value) -> bool:
-            return isinstance(value, (int, float)) and math.isfinite(value)
+            return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
-        hard = getattr(self._config, "foreground_hard_seconds", None)
-        hard = float(hard) if valid(hard) and hard > 0 else _THRESHOLD_FULL_SWEEP_MAX_SECONDS
+        _configured, explicit = explicit_foreground_hard(self._config)
+        hard = explicit if explicit is not None else _THRESHOLD_FULL_SWEEP_MAX_SECONDS
         soft = getattr(self._config, "foreground_soft_seconds", None)
         soft = float(soft) if valid(soft) and soft >= 0 else 60.0
         return min(soft, hard), hard
