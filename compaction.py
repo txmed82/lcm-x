@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import sqlite3
 import sys
 import time
@@ -100,6 +101,22 @@ _hidden_leaf_sizing = ContextVar("_hidden_leaf_sizing", default=None)
 
 _THRESHOLD_FULL_SWEEP_MAX_PASSES = 12
 _THRESHOLD_FULL_SWEEP_MAX_SECONDS = 120.0
+
+
+def explicit_foreground_hard(config) -> tuple[bool, Optional[float]]:
+    """``(configured, seconds)`` for ``foreground_hard_seconds``.
+
+    ``configured`` is False when no bound is set: the config's own default 0.0 (or ``None``).
+    That unset bound follows the host's idle allowance. A given value is valid only when it is
+    a finite positive number and not a bool; any other given value keeps
+    ``_foreground_budget_seconds``'s built-in 120 s fallback instead of following the host.
+    """
+    raw = getattr(config, "foreground_hard_seconds", None)
+    if raw is None or (isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw == 0):
+        return False, None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw) or raw <= 0:
+        return True, None
+    return True, float(raw)
 _EXTRACTION_HEADROOM_SECONDS = 2.0  # overhead between the extraction timeout and the next admit
 _HIDDEN_LEAF_MAX_TOKENS = 80_000  # Upper target for a leaf made entirely of hidden rows.
 _LARGER_INPUT_PAUSE_LOCK = Lock()
@@ -1557,6 +1574,15 @@ class CompactionMixin:
         host_hard = float("inf")
         if idle > 0:  # a short host limit keeps half of itself rather than a non-positive bound (#2924 review)
             host_hard = max(idle - max(30.0, 0.1 * idle), 0.5 * idle)
+            configured, _explicit = explicit_foreground_hard(self._config)
+            if not configured and math.isfinite(host_hard):
+                # No foreground bound was configured: take the host's own idle allowance instead of
+                # the legacy 120 s default. Hermes raises compression idle to the auxiliary timeout
+                # floor (300 s -> host_hard 270 s), and a slow summary route on a large hidden leaf
+                # can run past two minutes; the old default cut it with zero leaves stored, which the
+                # host recorded as no progress (and the cut opened the route's hung circuit). An
+                # infinite host allowance stays finite (the default 120 s bound).
+                hard = max(hard, host_hard)
             hard = min(hard, host_hard)
         return ForegroundBudget(soft=min(soft, hard), hard=hard, configured_timeout=self._config.summary_timeout_ms / 1000,
                                 estimates=self.__dict__.setdefault("_foreground_estimates", ForegroundEstimates()),
@@ -3610,10 +3636,21 @@ class CompactionMixin:
         recall_reserve = int(self._config.proactive_recall_budget_tokens) if self._config.proactive_recall_enabled else 0
         return estimate + state.depth_load_addend + recall_reserve <= state.depth_target_tokens
 
+    def _is_default_catchup_window(self, budget: ForegroundBudget) -> bool:
+        """The legacy (60, 120) window and the host-raised window an unset bound takes are the
+        default windows depth-target catch-up stays enabled on (#2878); a short host clamp below
+        120 s is not one, as before (#2924)."""
+        configured, _explicit = explicit_foreground_hard(self._config)
+        raised_to_host = (not configured and math.isfinite(budget.host_hard)
+                          and budget.host_hard > _THRESHOLD_FULL_SWEEP_MAX_SECONDS
+                          and budget.hard == budget.host_hard)
+        return (budget.soft, budget.hard) == (60.0, 120.0) or raised_to_host
+
     def _update_depth_catchup(self, state: _CompressionState) -> None:
         budget = state.budget
-        if (state.depth_target_tokens <= 0 or (budget.soft, budget.hard) != (60.0, 120.0)
-                or budget.catchup_ended):
+        if state.depth_target_tokens <= 0 or budget.catchup_ended:
+            return
+        if not self._is_default_catchup_window(budget):
             return
         strike = self._hung_summary_strike
         if strike is not None and strike[0] == self._hold_conversation_key():

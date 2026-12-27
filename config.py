@@ -786,19 +786,34 @@ def _hermes_auxiliary_compression_timeout_ms_with_source(
     """Read Hermes auxiliary.compression.timeout when no LCM override is present.
 
     Hermes uses seconds for the auxiliary compression timeout, while LCM stores
-    the summary timeout in milliseconds. Aligning the default keeps LCM summary
-    calls from timing out earlier than the host compression route unless
-    ``LCM_SUMMARY_TIMEOUT_MS`` is explicitly configured. Returns the value in
+    the summary timeout in milliseconds. Hermes floors the compression task at
+    300 s (`_effective_aux_timeout`), its built-in 30 s auxiliary default
+    included, so the timeout used here is always at least that floor: an absent
+    key, an unexpanded ``${...}`` literal or an unreadable value falls back to
+    the floored value with a ``hermes_floor:`` source. Returns the value in
     milliseconds and its source.
     """
     cfg = _load_hermes_config_yaml_for_env(env)
+    floor_seconds = _HERMES_COMPRESSION_TIMEOUT_FLOOR_SECONDS
+    floored_default = max(default, int(floor_seconds * 1000))
+
+    def floor_source() -> tuple[int, str]:
+        return floored_default, "hermes_floor:auxiliary.compression.timeout"
+
     try:
         value = _hermes_auxiliary_compression_timeout_value(cfg)
-        if value is None:
-            return default, "default"
-        return int(float(value) * 1000), "config_yaml:auxiliary.compression.timeout"
+        if value is None or (isinstance(value, str) and "${" in value):
+            return floor_source()
+        seconds = float(value)
+        if not math.isfinite(seconds):
+            # NaN/inf have no millisecond value; the host still applies its floor.
+            return floor_source()
+        # Hermes floors the compression task at 300 s (`_effective_aux_timeout`), so its host
+        # window outlives a raw 120 s config value; the summary call must not expire first.
+        seconds = max(seconds, floor_seconds)
+        return int(seconds * 1000), "config_yaml:auxiliary.compression.timeout"
     except Exception:
-        return default, "default"
+        return floor_source()
 
 
 def _hermes_context_timeout_seconds_with_source(*, env: Mapping[str, str] | None = None) -> tuple[float, str]:

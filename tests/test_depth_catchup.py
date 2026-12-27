@@ -126,7 +126,7 @@ def test_depth_catchup_reserves_time_before_the_hermes_idle_limit(make_engine, m
 
     assert _sweep(engine)["depth_target_met"]
     assert len(provider.calls) == 5
-    assert max(deadline for _, _, deadline, _ in provider.calls) <= 180 - 30 - 20
+    assert max(deadline for _, _, deadline, _ in provider.calls) <= 180 - 30 - 5  # host_hard 150 less the 5 s finalize reserve
 
 
 def _publication_time(engine, monkeypatch, clock):

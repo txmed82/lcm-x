@@ -247,7 +247,7 @@ def test_lcm_status_json_reports_effective_config_sources(tmp_path, monkeypatch)
 
     assert payload["config"]["fresh_tail_count"] == 17
     assert payload["config"]["context_threshold"] == 0.61
-    assert payload["config"]["summary_timeout_ms"] == 42000
+    assert payload["config"]["summary_timeout_ms"] == 300000  # Hermes floors auxiliary.compression.timeout at 300 s
     assert payload["config"]["summary_spend_max_calls"] == 0
     assert payload["config"]["summary_spend_window_seconds"] == 123.5
     assert payload["config"]["summary_spend_backoff_seconds"] == 456.5

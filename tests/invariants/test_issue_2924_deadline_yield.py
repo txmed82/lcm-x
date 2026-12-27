@@ -266,7 +266,7 @@ _CY, _HD = "config_yaml:compression.context_timeout_seconds", "hermes_default:co
 # infinite limit, LCM-X keeps its own bound. NaN and inf are written bare: every YAML loader reads them as strings and
 # float() parses them alike in LCM-X and Hermes (a YAML `.inf` literal needs PyYAML, which CI's test job lacks).
 @pytest.mark.parametrize(("value", "auxiliary", "configured_hard", "idle", "hard", "source"), [
-    ("20", None, None, 300, 120, _CY),
+    ("20", None, None, 300, 270, _CY),  # no explicit foreground bound: follows host_hard (host idle 300 -> 270)
     ("400", None, 500, 400, 360, _CY),
     ("100", 600, 700, 600, 540, _CY),
     pytest.param("60", '"NaN"', None, 60, 30, _CY, id="nan-aux-raises-nothing"),

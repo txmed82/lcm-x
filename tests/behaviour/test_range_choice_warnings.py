@@ -39,7 +39,8 @@ ROWS = [
     (key, field, raw, value, malformed, warns)
     for key, field, default in [
         ("LEAF_CHUNK_TOKENS", "leaf_chunk_tokens", 24000),
-        ("SUMMARY_TIMEOUT_MS", "summary_timeout_ms", 120000),
+        # Resolved default with no Hermes auxiliary.compression.timeout: Hermes's 300 s floor.
+        ("SUMMARY_TIMEOUT_MS", "summary_timeout_ms", 300000),
     ]
     for raw, value, malformed, warns in [
         (None, default, False, False), (str(default), default, False, False),
