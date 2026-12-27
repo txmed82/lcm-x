@@ -796,7 +796,14 @@ def _hermes_auxiliary_compression_timeout_ms_with_source(
         value = _hermes_auxiliary_compression_timeout_value(cfg)
         if value is None:
             return default, "default"
-        return int(float(value) * 1000), "config_yaml:auxiliary.compression.timeout"
+        if isinstance(value, str) and "${" in value:
+            seconds = 0.0  # LCM-X reads the YAML literal, not Hermes's expansion: the floor applies
+        else:
+            seconds = float(value)
+        # Hermes floors the compression task at 300 s (`_effective_aux_timeout`), so its host
+        # window outlives a raw 120 s config value; the summary call must not expire first.
+        seconds = max(seconds, _HERMES_COMPRESSION_TIMEOUT_FLOOR_SECONDS)
+        return int(seconds * 1000), "config_yaml:auxiliary.compression.timeout"
     except Exception:
         return default, "default"
 
