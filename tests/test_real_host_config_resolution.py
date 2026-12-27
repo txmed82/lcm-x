@@ -128,7 +128,7 @@ def test_real_host_resolved_config(yaml_config, expected_autoraise, expected_thr
         "codex_gpt55_autoraise_enabled": expected_autoraise,
         "embedding_query_prefix": "true",
         "embedding_document_prefix": "1.10",
-        "summary_timeout_ms": 12500,
+        "summary_timeout_ms": 300_000,  # Hermes floors auxiliary.compression.timeout at 300 s
         "ignored_config_yaml_lcm_keys": ["unsupported_modes"],
     }
     assert result["explicit"] == expected

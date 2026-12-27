@@ -1554,7 +1554,6 @@ class CompactionMixin:
 
     def _new_foreground_budget(self) -> ForegroundBudget:
         soft, hard = self._foreground_budget_seconds()
-        default_window = (soft, hard) == (60.0, 120.0)  # explicit 60/120 count as defaults (#2878)
         idle = self._config.hermes_context_timeout_seconds
         host_hard = float("inf")
         if idle > 0:  # a short host limit keeps half of itself rather than a non-positive bound (#2924 review)
@@ -1570,7 +1569,7 @@ class CompactionMixin:
             hard = min(hard, host_hard)
         return ForegroundBudget(soft=min(soft, hard), hard=hard, configured_timeout=self._config.summary_timeout_ms / 1000,
                                 estimates=self.__dict__.setdefault("_foreground_estimates", ForegroundEstimates()),
-                                host_hard=host_hard, default_window=default_window)
+                                host_hard=host_hard)
 
     def _finish_foreground_budget(self, budget: ForegroundBudget, result, observed=None, *, automatic=False) -> None:
         """#605 K8: one INFO stop line per compaction, its seconds adding up to the elapsed time; a compaction
@@ -3622,9 +3621,10 @@ class CompactionMixin:
 
     def _update_depth_catchup(self, state: _CompressionState) -> None:
         budget = state.budget
-        default_window = budget.default_window
-        if default_window is None:
-            default_window = (budget.soft, budget.hard) == (60.0, 120.0)
+        configured = getattr(self._config, "foreground_hard_seconds", None)
+        hard_is_default = not (isinstance(configured, (int, float)) and math.isfinite(configured) and configured > 0)
+        # Explicit 60/120 count as defaults (#2878); an unset bound follows the host allowance.
+        default_window = budget.soft == 60.0 and (budget.hard == 120.0 or hard_is_default)
         if state.depth_target_tokens <= 0 or not default_window or budget.catchup_ended:
             return
         strike = self._hung_summary_strike

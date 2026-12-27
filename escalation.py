@@ -156,11 +156,10 @@ class ForegroundBudget:
     summary_reply_rejected = False
 
     def __init__(self, *, soft: float, hard: float, configured_timeout: float, estimates: ForegroundEstimates,
-                 host_hard: float = float("inf"), default_window: bool | None = None):
+                 host_hard: float = float("inf")):
         self.t0 = time.monotonic()
         self.soft, self.hard, self.configured_timeout, self.estimates = soft, hard, configured_timeout, estimates
         self.host_hard = host_hard
-        self.default_window = default_window
         self.reserve = estimates.finalize_reserve()
         self.leaf_reserve = 0.0  # #909: scoped to pre-leaf condensation; released before the leaf loop
         self.slot_taken = self.sweep_active = False
