@@ -3621,11 +3621,13 @@ class CompactionMixin:
 
     def _update_depth_catchup(self, state: _CompressionState) -> None:
         budget = state.budget
+        if state.depth_target_tokens <= 0 or budget.catchup_ended:
+            return
         configured = getattr(self._config, "foreground_hard_seconds", None)
         hard_is_default = not (isinstance(configured, (int, float)) and math.isfinite(configured) and configured > 0)
         # Explicit 60/120 count as defaults (#2878); an unset bound follows the host allowance.
         default_window = budget.soft == 60.0 and (budget.hard == 120.0 or hard_is_default)
-        if state.depth_target_tokens <= 0 or not default_window or budget.catchup_ended:
+        if not default_window:
             return
         strike = self._hung_summary_strike
         if strike is not None and strike[0] == self._hold_conversation_key():
