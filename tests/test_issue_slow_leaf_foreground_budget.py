@@ -101,6 +101,19 @@ def test_summary_timeout_default_follows_hermes_compression_floor(tmp_path, monk
     assert "auxiliary.compression.timeout" in source
 
 
+def test_summary_timeout_placeholder_value_falls_back_to_the_floor(tmp_path, monkeypatch):
+    """An unexpanded ${...} YAML value is unreadable here; Hermes still applies its floor."""
+    from hermes_lcm import config as lcm_config
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text('auxiliary:\n  compression:\n    timeout: "${AUX}"\n')
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    timeout_ms, source = lcm_config._hermes_auxiliary_compression_timeout_ms_with_source(120_000, env={"HERMES_HOME": str(home)})
+    assert timeout_ms == 300_000, (timeout_ms, source)
+    assert "auxiliary.compression.timeout" in source
+
+
 @pytest.mark.parametrize("configured", [None, 0.0])
 def test_slow_leaf_uses_the_host_idle_allowance_when_no_foreground_bound_is_set(tmp_path, clock, monkeypatch, caplog, configured):
     engine = _engine(tmp_path, hermes_context_timeout_seconds=300.0,
