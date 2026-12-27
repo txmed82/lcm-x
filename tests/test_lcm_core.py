@@ -1421,7 +1421,7 @@ class TestConfig:
             "  compression:\n"
             "    model: gpt-5.5\n"
             "  extraction:\n"
-            "    timeout: '120'\n"
+            "    timeout: '600'\n"
         )
         monkeypatch.setenv("HERMES_HOME", str(hermes_home))
         monkeypatch.delenv("LCM_SUMMARY_TIMEOUT_MS", raising=False)
@@ -1429,7 +1429,9 @@ class TestConfig:
 
         c = LCMConfig.from_env()
 
-        assert c.summary_timeout_ms == 120_000
+        # Without yaml the auxiliary.compression timeout is unreadable, so the Hermes 300 s floor
+        # applies; the sibling extraction timeout (600 s) must not leak in.
+        assert c.summary_timeout_ms == 300_000
 
     def test_from_env_lcm_threshold_env_overrides_hermes_config(self, monkeypatch, tmp_path):
         hermes_home = tmp_path / "hermes"
