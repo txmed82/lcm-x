@@ -1572,28 +1572,21 @@ class CompactionMixin:
         soft, hard = self._foreground_budget_seconds()
         idle = self._config.hermes_context_timeout_seconds
         host_hard = float("inf")
-        raised_to_host = False
         if idle > 0:  # a short host limit keeps half of itself rather than a non-positive bound (#2924 review)
             host_hard = max(idle - max(30.0, 0.1 * idle), 0.5 * idle)
             configured, _explicit = explicit_foreground_hard(self._config)
-            if not configured and math.isfinite(host_hard) and host_hard > hard:
+            if not configured and math.isfinite(host_hard):
                 # No foreground bound was configured: take the host's own idle allowance instead of
                 # the legacy 120 s default. Hermes raises compression idle to the auxiliary timeout
                 # floor (300 s -> host_hard 270 s), and a slow summary route on a large hidden leaf
                 # can run past two minutes; the old default cut it with zero leaves stored, which the
-                # host recorded as no progress (and the cut opened the route's hung circuit).
-                raised_to_host = True
-            if not configured and math.isfinite(host_hard):
+                # host recorded as no progress (and the cut opened the route's hung circuit). An
+                # infinite host allowance stays finite (the default 120 s bound).
                 hard = max(hard, host_hard)
             hard = min(hard, host_hard)
-        # Opt-in depth catch-up keeps the legacy default window (and the host-raised default
-        # window that replaces it); a short host clamp below 120 s is not a default window, as
-        # before this change.
-        budget = ForegroundBudget(soft=min(soft, hard), hard=hard, configured_timeout=self._config.summary_timeout_ms / 1000,
-                                  estimates=self.__dict__.setdefault("_foreground_estimates", ForegroundEstimates()),
-                                  host_hard=host_hard)
-        budget.default_window = raised_to_host or (budget.soft, budget.hard) == (60.0, 120.0)
-        return budget
+        return ForegroundBudget(soft=min(soft, hard), hard=hard, configured_timeout=self._config.summary_timeout_ms / 1000,
+                                estimates=self.__dict__.setdefault("_foreground_estimates", ForegroundEstimates()),
+                                host_hard=host_hard)
 
     def _finish_foreground_budget(self, budget: ForegroundBudget, result, observed=None, *, automatic=False) -> None:
         """#605 K8: one INFO stop line per compaction, its seconds adding up to the elapsed time; a compaction
@@ -3643,14 +3636,21 @@ class CompactionMixin:
         recall_reserve = int(self._config.proactive_recall_budget_tokens) if self._config.proactive_recall_enabled else 0
         return estimate + state.depth_load_addend + recall_reserve <= state.depth_target_tokens
 
+    def _is_default_catchup_window(self, budget: ForegroundBudget) -> bool:
+        """The legacy (60, 120) window and the host-raised window an unset bound takes are the
+        default windows depth-target catch-up stays enabled on (#2878); a short host clamp below
+        120 s is not one, as before (#2924)."""
+        configured, _explicit = explicit_foreground_hard(self._config)
+        raised_to_host = (not configured and math.isfinite(budget.host_hard)
+                          and budget.host_hard > _THRESHOLD_FULL_SWEEP_MAX_SECONDS
+                          and budget.hard == budget.host_hard)
+        return (budget.soft, budget.hard) == (60.0, 120.0) or raised_to_host
+
     def _update_depth_catchup(self, state: _CompressionState) -> None:
         budget = state.budget
         if state.depth_target_tokens <= 0 or budget.catchup_ended:
             return
-        # Explicit 60/120 count as defaults (#2878); an unset bound follows the host allowance,
-        # and a short host clamp keeps the pre-change non-default window (#2924).
-        default_window = getattr(budget, "default_window", (budget.soft, budget.hard) == (60.0, 120.0))
-        if not default_window:
+        if not self._is_default_catchup_window(budget):
             return
         strike = self._hung_summary_strike
         if strike is not None and strike[0] == self._hold_conversation_key():

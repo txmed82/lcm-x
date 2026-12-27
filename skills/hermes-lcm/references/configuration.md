@@ -393,7 +393,7 @@ without changing its behavior until removal.
 | `LCM_SUMMARY_SPEND_BACKOFF_SECONDS` | `float` | `1800.0` | — | — |
 | `LCM_EXPANSION_MODEL` | `str` | `""` | — | — |
 | `LCM_EXPANSION_CONTEXT_TOKENS` | `int` | `32000` | — | — |
-| `LCM_SUMMARY_TIMEOUT_MS` | `int` | `120000` (Hermes-config resolution floors at `300000`) | `> 0` | — |
+| `LCM_SUMMARY_TIMEOUT_MS` | `int` | `120000` | `> 0` | — |
 | `LCM_EXPANSION_TIMEOUT_MS` | `int` | `120000` | — | — |
 | `LCM_DATABASE_PATH` | `str` | `""` | — | — |
 | `LCM_EMBEDDINGS_ENABLED` | `bool` | `true` | — | — |

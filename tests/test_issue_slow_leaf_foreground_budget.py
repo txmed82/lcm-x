@@ -200,6 +200,7 @@ def test_a_host_clamped_window_is_not_a_default_window_for_depth_catchup(tmp_pat
     engine = _engine(tmp_path, hermes_context_timeout_seconds=100.0)
     budget = engine._new_foreground_budget()
     assert (budget.soft, budget.hard) == (60.0, 70.0)
-    assert budget.default_window is False
-    raised = _engine(tmp_path / "raised", hermes_context_timeout_seconds=300.0)._new_foreground_budget()
-    assert raised.hard == 270.0 and raised.default_window is True
+    assert engine._is_default_catchup_window(budget) is False
+    raised_engine = _engine(tmp_path / "raised", hermes_context_timeout_seconds=300.0)
+    raised = raised_engine._new_foreground_budget()
+    assert raised.hard == 270.0 and raised_engine._is_default_catchup_window(raised) is True
